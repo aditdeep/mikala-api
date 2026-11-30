@@ -22,7 +22,8 @@ class HapusSubHuruf extends Command
 
     public static function kodeHuruf(?string $kode): bool
     {
-        return (bool) preg_match('/^[IVXLC]+\s*-\s*[A-Z]\d*\.?$/i', trim((string) $kode));
+        // "~" = sisa materi lama yg kodenya sudah dilepas training:ganti-materi-dasar tapi masih aktif
+        return str_contains((string) $kode, '~') || (bool) preg_match('/^[IVXLC]+\s*-\s*[A-Z]\d*\.?$/i', trim((string) $kode));
     }
 
     public function handle()

@@ -181,7 +181,8 @@ class GantiMateriDasar extends Command
         DB::transaction(function () use ($lama, $baris, $cocok, $nonaktif) {
             // kode lama dilepas dulu supaya tidak bentrok saat kode baru dipasang
             foreach ($lama as $m) $m->update(['kode' => $m->kode . '~' . $m->id]);
-            foreach ($nonaktif as $m) $m->update(['is_active' => DB::raw('false'), 'parent_kode' => null]);
+            // lewat query builder: update model dgn cast boolean menganggap DB::raw('false') "tidak berubah" -> tidak tersimpan
+            TrainingMateri::whereIn('id', $nonaktif->keys())->update(['is_active' => DB::raw('false'), 'parent_kode' => null]);
             foreach ($baris as $i => [$kode, $nama, $induk]) {
                 $data = ['kode' => $kode, 'nama' => $nama, 'parent_kode' => $induk, 'urutan' => $i + 1, 'kategori' => 'Dasar'];
                 if (isset($cocok[$i])) $lama[$cocok[$i][0]]->update($data);
