@@ -452,7 +452,7 @@ Route::middleware(['auth:sanctum','role:mitra'])->get('/mitra/pelatihan-saya', f
     $isPhc = in_array('PHC', $relevantKat, true);
 
     $materi  = \App\Models\TrainingMateri::whereRaw('is_active = true')
-        ->whereIn('kategori', $relevantKat)->orderBy('kategori')->orderByRaw('CAST(urutan AS INTEGER)')->get();
+        ->whereIn('kategori', $relevantKat)->orderBy('kategori')->orderByRaw("CAST(NULLIF(regexp_replace(urutan::text, '[^0-9]', '', 'g'), '') AS INTEGER) NULLS LAST")->get();
     $checks  = \App\Models\TrainingChecklist::where('mitra_id',$mitra->id)
         ->whereHas('materi', fn($q) => $q->whereIn('kategori', $relevantKat)->whereRaw('is_active = true')) // materi nonaktif (dihapus dari daftar) tidak dihitung
         ->get()->keyBy('materi_id');

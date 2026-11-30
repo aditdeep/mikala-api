@@ -452,7 +452,7 @@ class TrainingController extends Controller
     // ── Checklist Materi ──────────────────────────────────────────────────────
     public function materiList() {
         $materi = \App\Models\TrainingMateri::whereRaw('is_active = true')
-            ->orderBy('kategori')->orderByRaw('CAST(urutan AS INTEGER)')->get(); // urutan bisa bertipe teks -> paksa urut angka
+            ->orderBy('kategori')->orderByRaw("CAST(NULLIF(regexp_replace(urutan::text, '[^0-9]', '', 'g'), '') AS INTEGER) NULLS LAST")->get(); // urutan bisa bertipe teks -> paksa urut angka
         return response()->json(['success'=>true,'data'=>$materi]);
     }
 
@@ -475,7 +475,7 @@ class TrainingController extends Controller
         $relevantKat = $this->relevantKategoriFor($mitra);
 
         $materi = \DB::table('training_materi')->whereRaw('is_active = true')
-            ->whereIn('kategori', $relevantKat)->orderByRaw('CAST(urutan AS INTEGER)')->get();
+            ->whereIn('kategori', $relevantKat)->orderByRaw("CAST(NULLIF(regexp_replace(urutan::text, '[^0-9]', '', 'g'), '') AS INTEGER) NULLS LAST")->get();
         $checks = \App\Models\TrainingChecklist::where('mitra_id',$mitraId)
             ->whereHas('materi', fn($q) => $q->whereIn('kategori', $relevantKat)->whereRaw('is_active = true')) // materi nonaktif (dihapus dari daftar) tidak dihitung
             ->with('checker:id,name')->get()->keyBy('materi_id');
