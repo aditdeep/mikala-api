@@ -8,7 +8,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Sisa daftar materi lama berkode huruf (XIV-A, XVI-F, XXVI-B ...) di luar kategori Dasar/BS.
+ * Sisa daftar materi lama berkode huruf (XIV-A, XVI-F, XXVI-B ...) di semua kategori.
  * Daftar Dasar baru (training:ganti-materi-dasar) sudah memuat sub materinya, jadi yg berkode
  * huruf ini dobel -> dinonaktifkan (hilang dari daftar, riwayat ceklis tetap tersimpan).
  *
@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\DB;
 class HapusSubHuruf extends Command
 {
     protected $signature = 'training:hapus-sub-huruf {--jalankan}';
-    protected $description = 'Nonaktifkan materi lama berkode huruf (XIV-A dst) di luar Dasar/BS (default dry-run)';
+    protected $description = 'Nonaktifkan materi lama berkode huruf (XIV-A dst) (default dry-run)';
 
     public static function kodeHuruf(?string $kode): bool
     {
@@ -30,14 +30,13 @@ class HapusSubHuruf extends Command
         $jalankan = (bool) $this->option('jalankan');
         $this->info($jalankan ? '*** MODE EKSEKUSI ***' : '*** DRY RUN (tambah --jalankan untuk eksekusi) ***');
 
-        $aktif = TrainingMateri::whereRaw('is_active = true')->whereNotIn('kategori', ['Dasar', 'BS'])->orderBy('kategori')->orderBy('id')->get()->keyBy('id');
+        $aktif = TrainingMateri::whereRaw('is_active = true')->orderBy('kategori')->orderBy('id')->get()->keyBy('id');
         $hapus = $aktif->filter(fn ($m) => self::kodeHuruf($m->kode));
         $jml = fn ($id) => DB::table('training_checklist')->where('materi_id', $id)->count();
 
-        $this->line('Semua materi aktif di luar Dasar/BS (' . $aktif->count() . '):');
-        $this->table(['ID', 'Kategori', 'Kode', 'Induk', 'Nama', 'Ceklis', 'Aksi'], $aktif->map(fn ($m) => [
+        $this->line('Jumlah materi aktif per kategori: ' . $aktif->countBy('kategori')->map(fn ($n, $k) => "{$k} {$n}")->implode(', '));
+        $this->table(['ID', 'Kategori', 'Kode', 'Induk', 'Nama', 'Ceklis'], $hapus->map(fn ($m) => [
             $m->id, $m->kategori, $m->kode, $m->parent_kode ?: '-', mb_strimwidth($m->nama, 0, 50, '…'), $jml($m->id),
-            $hapus->has($m->id) ? 'HAPUS' : 'tetap',
         ])->values()->all());
 
         if ($hapus->isEmpty()) { $this->info('Tidak ada materi berkode huruf.'); return 0; }
