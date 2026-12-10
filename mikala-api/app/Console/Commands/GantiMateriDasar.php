@@ -21,10 +21,53 @@ use Illuminate\Support\Facades\DB;
  */
 class GantiMateriDasar extends Command
 {
-    protected $signature = 'training:ganti-materi-dasar {--jalankan} {--pasang=* : pasangan manual KODE_BARU=ID_LAMA, mis. --pasang=XXVII=45}';
+    protected $signature = 'training:ganti-materi-dasar {--jalankan} {--kategori=Dasar : Dasar atau PHC} {--pasang=* : pasangan manual KODE_BARU=ID_LAMA, mis. --pasang=XXVII=45}';
     protected $description = 'Ganti daftar materi Dasar dgn daftar baru (default dry-run)';
 
     /** [kode, nama, [sub materi...]] -- urutan = urutan tampil */
+    /** Materi PHC baru (Training Center, Des 2026) -- urutan & format sesuai foto */
+    public const DAFTAR_PHC = [
+        ['I', 'Pemasangan Infus', [
+            'Menghitung Tetesan Infus',
+            'Dressing / Merawat Infus',
+            'Memberi Cairan dengan Infus Pump',
+            'Memberi Obat dengan Syringe Pump',
+            'Melepas Infus',
+        ]],
+        ['II', 'Menghitung Balance Cairan', [
+            'Intake Output',
+            'Cara Menghitung IWL',
+            'Menghitung Output dengan Kateter dan Pampers',
+        ]],
+        ['III', 'Cara Mengukur CVP yang Benar dan Akurat', []],
+        ['IV', 'Cara Memasang NGT', [
+            'Membuat Buring',
+            'Memberi Makan Lewat NGT',
+            'Cabut NGT',
+        ]],
+        ['V', 'Memberi Makan Lewat PEG dan Merawat PEG', []],
+        ['VI', 'Kumbah Lambung', []],
+        ['VII', 'Pemasangan Kateter', [
+            'Pemasangan Kateter Sementara',
+            'Bladder Wash',
+            'Bladder Training',
+            'Melepas Kateter',
+        ]],
+        ['VIII', 'Dressing Trakeostomi', [
+            'Tindakan Suction',
+            'Latihan Nafas pada Pasien dengan Trakeostomi',
+        ]],
+        ['IX', 'Melakukan Bagging', []],
+    ];
+
+    /** Pasangan materi PHC lama (ID di server) -> kode baru, sudah dicek user; riwayat ceklis ikut */
+    public const PASANG_PHC = [
+        'I' => 74, 'I-1' => 75, 'I-2' => 76, 'I-3' => 83, 'I-4' => 90, 'I-5' => 77,
+        'II' => 78, 'III' => 79, 'IV' => 80, 'V' => 82, 'VI' => 81,
+        'VII' => 84, 'VII-1' => 85, 'VII-4' => 86,
+        'VIII' => 88, 'VIII-1' => 87, 'VIII-2' => 89, 'IX' => 91,
+    ];
+
     public const DAFTAR = [
         ['I', 'Komunikasi Efektif', []],
         ['II', 'Etika dan Perilaku + Standar Grooming', []],
@@ -96,10 +139,10 @@ class GantiMateriDasar extends Command
     ];
 
     /** Daftar datar: [kode, nama, parent_kode|null] */
-    public static function baris(): array
+    public static function baris(?array $daftar = null): array
     {
         $out = [];
-        foreach (self::DAFTAR as [$kode, $nama, $sub]) {
+        foreach ($daftar ?? self::DAFTAR as [$kode, $nama, $sub]) {
             $out[] = [$kode, $nama, null];
             foreach ($sub as $i => $s) $out[] = [$kode . '-' . ($i + 1), $s, $kode];
         }
@@ -146,10 +189,14 @@ class GantiMateriDasar extends Command
         $jalankan = (bool) $this->option('jalankan');
         $this->info($jalankan ? '*** MODE EKSEKUSI ***' : '*** DRY RUN (tambah --jalankan untuk eksekusi) ***');
 
-        $lama = TrainingMateri::where('kategori', 'Dasar')->whereRaw('is_active = true')->orderBy('urutan')->get()->keyBy('id');
-        $baris = self::baris();
+        $kat = $this->option('kategori') === 'PHC' ? 'PHC' : 'Dasar';
+        $this->info("Kategori: {$kat}");
+        $lama = TrainingMateri::where('kategori', $kat)->whereRaw('is_active = true')->orderBy('urutan')->get()->keyBy('id');
+        $baris = self::baris($kat === 'PHC' ? self::DAFTAR_PHC : null);
         $manual = [];
-        foreach ((array) $this->option('pasang') as $p) {
+        $pasang = (array) $this->option('pasang');
+        if ($kat === 'PHC') foreach (self::PASANG_PHC as $k => $id) array_unshift($pasang, "{$k}={$id}");
+        foreach ($pasang as $p) {
             [$k, $id] = array_pad(explode('=', $p, 2), 2, null);
             $i = array_search(strtoupper(trim($k)), array_column($baris, 0), true);
             if ($i === false || !$lama->has((int) $id)) { $this->error("--pasang={$p} tidak valid (kode baru / ID materi Dasar aktif tidak ditemukan)."); return 1; }
@@ -178,13 +225,13 @@ class GantiMateriDasar extends Command
 
         if (!$jalankan) { $this->newLine(); $this->info('Cek tabel di atas. Kalau pasangannya benar, jalankan ulang dengan --jalankan.'); return 0; }
 
-        DB::transaction(function () use ($lama, $baris, $cocok, $nonaktif) {
+        DB::transaction(function () use ($lama, $baris, $cocok, $nonaktif, $kat) {
             // kode lama dilepas dulu supaya tidak bentrok saat kode baru dipasang
             foreach ($lama as $m) $m->update(['kode' => $m->kode . '~' . $m->id]);
             // lewat query builder: update model dgn cast boolean menganggap DB::raw('false') "tidak berubah" -> tidak tersimpan
             TrainingMateri::whereIn('id', $nonaktif->keys())->update(['is_active' => DB::raw('false'), 'parent_kode' => null]);
             foreach ($baris as $i => [$kode, $nama, $induk]) {
-                $data = ['kode' => $kode, 'nama' => $nama, 'parent_kode' => $induk, 'urutan' => $i + 1, 'kategori' => 'Dasar'];
+                $data = ['kode' => $kode, 'nama' => $nama, 'parent_kode' => $induk, 'urutan' => $i + 1, 'kategori' => $kat];
                 if (isset($cocok[$i])) $lama[$cocok[$i][0]]->update($data);
                 else TrainingMateri::create($data + ['is_active' => DB::raw('true')]);
             }
