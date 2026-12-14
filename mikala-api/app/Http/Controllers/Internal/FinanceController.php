@@ -167,7 +167,7 @@ class FinanceController extends Controller
                 try { $tagihan->metode_pembayaran = $request->payment_method ?? 'transfer'; } catch (\Exception $e) {}
 
                 // Create journal entry for income
-                $kode = 'JRN-'.date('Ymd').'-'.str_pad(JurnalKeuangan::count()+1, 4, '0', STR_PAD_LEFT);
+                $kode = JurnalKeuangan::generateKodeJurnal();
                 try {
                     JurnalKeuangan::create([
                         'kode_transaksi' => $kode,
@@ -344,7 +344,7 @@ class FinanceController extends Controller
                 $total         = $gajiKotor - $totalPotongan + $adjustment;
 
                 $payrollNumber = $lama->payroll_number
-                    ?? 'PAY-'.date('Ym').$bagian.'-'.str_pad(\App\Models\Payroll::count()+1, 4, '0', STR_PAD_LEFT);
+                    ?? \App\Models\Lead::nomorBebas('payroll', 'payroll_number', \App\Models\Payroll::count() + 1, fn ($n) => 'PAY-'.date('Ym').$bagian.'-'.str_pad($n, 4, '0', STR_PAD_LEFT));
 
                 $payroll = \App\Models\Payroll::updateOrCreate(
                     ['lead_id' => $lead->id, 'mitra_id' => $mitra->id, 'periode_mulai' => $periodeStart],
@@ -774,7 +774,7 @@ class FinanceController extends Controller
         ]);
 
         try {
-            $kode = 'JRN-'.date('Ymd').'-'.str_pad(\App\Models\JurnalKeuangan::count()+1, 4, '0', STR_PAD_LEFT);
+            $kode = JurnalKeuangan::generateKodeJurnal();
 
             $jurnal = JurnalKeuangan::create([
                 'kode_transaksi' => $kode,

@@ -110,7 +110,7 @@ class Payroll extends Model
         $count = self::whereYear('created_at', now()->year)
             ->whereMonth('created_at', now()->month)
             ->count() + 1;
-        return "PAY-{$date}-" . str_pad($count, 4, '0', STR_PAD_LEFT);
+        return Lead::nomorBebas('payroll', 'payroll_number', $count, fn ($count) => "PAY-{$date}-" . str_pad($count, 4, '0', STR_PAD_LEFT));
     }
 
     public function calculateTotal(): void

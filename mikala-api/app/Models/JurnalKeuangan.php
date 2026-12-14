@@ -88,7 +88,14 @@ class JurnalKeuangan extends Model
     {
         $date = now()->format('Ymd');
         $count = self::whereDate('created_at', today())->count() + 1;
-        return "TRX-{$date}-" . str_pad($count, 4, '0', STR_PAD_LEFT);
+        return Lead::nomorBebas('jurnal_keuangan', 'kode_transaksi', $count, fn ($count) => "TRX-{$date}-" . str_pad($count, 4, '0', STR_PAD_LEFT));
+    }
+
+    // Kode jurnal manual/otomatis (JRN-YYYYMMDD-0001), dijamin belum dipakai
+    public static function generateKodeJurnal(): string
+    {
+        $date = now()->format('Ymd');
+        return Lead::nomorBebas('jurnal_keuangan', 'kode_transaksi', self::count() + 1, fn ($n) => "JRN-{$date}-" . str_pad($n, 4, '0', STR_PAD_LEFT));
     }
 
     public static function getSaldo($startDate = null, $endDate = null)

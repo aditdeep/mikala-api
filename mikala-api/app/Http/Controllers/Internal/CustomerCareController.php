@@ -2031,7 +2031,7 @@ class CustomerCareController extends Controller
             ]);
 
             try {
-                $kode = 'JRN-' . date('Ymd') . '-' . str_pad(\App\Models\JurnalKeuangan::count() + 1, 4, '0', STR_PAD_LEFT);
+                $kode = \App\Models\JurnalKeuangan::generateKodeJurnal();
                 \App\Models\JurnalKeuangan::create([
                     'kode_transaksi' => $kode,
                     'tanggal'        => now(),
