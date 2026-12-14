@@ -87,7 +87,7 @@ class FinanceController extends Controller
             $total = $subtotal + $pajak - $diskon;
 
             $tagihan = Tagihan::create([
-                'invoice_number' => 'INV-' . date('Ymd') . '-' . str_pad(Tagihan::count() + 1, 4, '0', STR_PAD_LEFT),
+                'invoice_number' => Tagihan::generateInvoiceNumber(),
                 'klien_id' => $request->klien_id ?? 1,
                 'order_id' => null,
                 'tanggal_invoice' => now()->toDateString(),

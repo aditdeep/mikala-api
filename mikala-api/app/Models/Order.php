@@ -111,6 +111,6 @@ class Order extends Model
     {
         $date = now()->format('Ymd');
         $count = self::whereDate('created_at', today())->count() + 1;
-        return "ORD-{$date}-" . str_pad($count, 4, '0', STR_PAD_LEFT);
+        return Lead::nomorBebas((new self)->getTable(), 'order_number', $count, fn ($count) => "ORD-{$date}-" . str_pad($count, 4, '0', STR_PAD_LEFT));
     }
 }

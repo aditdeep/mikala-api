@@ -78,7 +78,7 @@ class Tagihan extends Model
     {
         $date = now()->format('Ymd');
         $count = self::whereDate('created_at', today())->count() + 1;
-        return "INV-{$date}-" . str_pad($count, 4, '0', STR_PAD_LEFT);
+        return Lead::nomorBebas('tagihan', 'invoice_number', $count, fn ($count) => "INV-{$date}-" . str_pad($count, 4, '0', STR_PAD_LEFT));
     }
 
     public function checkOverdue(): void

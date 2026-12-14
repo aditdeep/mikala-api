@@ -136,6 +136,6 @@ class Mitra extends Model
         $kode = self::TIPE_KODE_MAP[$tipePekerjaan] ?? 'MTR';
         $prefix = $kode . '.' . $now->format('m') . '.' . $now->format('y');
         $count = self::where('nomor_induk', 'like', $prefix . '-%')->count() + 1;
-        return $prefix . '-' . str_pad($count, 3, '0', STR_PAD_LEFT);
+        return Lead::nomorBebas('mitra', 'nomor_induk', $count, fn ($count) => $prefix . '-' . str_pad($count, 3, '0', STR_PAD_LEFT));
     }
 }

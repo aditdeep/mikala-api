@@ -338,7 +338,7 @@ class KlienLayananController extends Controller
             }
 
             $harga = $request->harga_per_hari ?? 0;
-            $orderNumber = 'ORD-' . date('Ymd') . '-' . str_pad(\App\Models\Order::count() + 1, 4, '0', STR_PAD_LEFT);
+            $orderNumber = \App\Models\Order::generateOrderNumber();
 
             $order = \App\Models\Order::create([
                 'order_number' => $orderNumber,

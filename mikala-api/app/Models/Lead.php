@@ -190,11 +190,19 @@ class Lead extends Model
         return $query->where('status', self::STATUS_STOP);
     }
 
+    // Generator nomor di bawah pakai count()+1 -> bisa bentrok (lead terhapus, NIK dihitung dari tgl dibuat
+    // padahal tanggalnya tgl Deal, dll). Naikkan urutannya sampai nomornya benar2 belum dipakai (termasuk yg terhapus).
+    public static function nomorBebas(string $table, string $kolom, int $n, callable $fmt): string
+    {
+        while (\Illuminate\Support\Facades\DB::table($table)->where($kolom, $fmt($n))->exists()) $n++;
+        return $fmt($n);
+    }
+
     // No. Order, dibuat sekali saat intake, format: T-LN.MGM.01.00001
     public static function generateNomor(): string
     {
         $count = self::count() + 1;
-        return 'T-LN.MGM.01.' . str_pad($count, 5, '0', STR_PAD_LEFT);
+        return self::nomorBebas('cc_leads', 'nomor', $count, fn ($count) => 'T-LN.MGM.01.' . str_pad($count, 5, '0', STR_PAD_LEFT));
     }
 
     // NIK (Nomor Induk Klien), dibuat saat lead ditandai Deal. Format: V1.DD.MM.YY-001
@@ -203,14 +211,14 @@ class Lead extends Model
         $now = now();
         $prefix = 'V1.' . str_pad($now->day, 2, '0', STR_PAD_LEFT) . '.' . str_pad($now->month, 2, '0', STR_PAD_LEFT) . '.' . $now->format('y');
         $count = self::whereYear('created_at', $now->year)->whereMonth('created_at', $now->month)->whereDay('created_at', $now->day)->count() + 1;
-        return $prefix . '-' . str_pad($count, 3, '0', STR_PAD_LEFT);
+        return self::nomorBebas('cc_leads', 'nik', $count, fn ($count) => $prefix . '-' . str_pad($count, 3, '0', STR_PAD_LEFT));
     }
 
     // E-Ticket Order Deal, dibuat sekali saat lead ditandai Deal. Format: T-LD.MGM.02.00001.
     public static function generateNomorDeal(): string
     {
         $count = self::whereNotNull('nomor_deal')->count() + 1;
-        return 'T-LD.MGM.02.' . str_pad($count, 5, '0', STR_PAD_LEFT);
+        return self::nomorBebas('cc_leads', 'nomor_deal', $count, fn ($count) => 'T-LD.MGM.02.' . str_pad($count, 5, '0', STR_PAD_LEFT));
     }
 
     // Nomor Kontrak MGM-Klien (Kontrak 1.1/1.2), dibuat sekali saat kontrak pertama kali
@@ -220,7 +228,7 @@ class Lead extends Model
         $now = now();
         $romawi = ['','I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
         $count = self::whereNotNull('nomor_kontrak_klien')->count() + 1;
-        return str_pad($count, 3, '0', STR_PAD_LEFT) . '/MGM/KLIEN/' . $romawi[(int)$now->format('n')] . '/' . $now->format('Y');
+        return self::nomorBebas('cc_leads', 'nomor_kontrak_klien', $count, fn ($count) => str_pad($count, 3, '0', STR_PAD_LEFT) . '/MGM/KLIEN/' . $romawi[(int)$now->format('n')] . '/' . $now->format('Y'));
     }
 
     // Nomor Kontrak 2 (Perjanjian Penempatan MGM-Mitra). Format: {urut}/MGM/KK/{bulan romawi}/{tahun}.
@@ -229,7 +237,7 @@ class Lead extends Model
         $now = now();
         $romawi = ['','I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
         $count = self::whereNotNull('nomor_kontrak_mitra')->count() + 1;
-        return str_pad($count, 3, '0', STR_PAD_LEFT) . '/MGM/KK/' . $romawi[(int)$now->format('n')] . '/' . $now->format('Y');
+        return self::nomorBebas('cc_leads', 'nomor_kontrak_mitra', $count, fn ($count) => str_pad($count, 3, '0', STR_PAD_LEFT) . '/MGM/KK/' . $romawi[(int)$now->format('n')] . '/' . $now->format('Y'));
     }
 
     // Nomor Kontrak 3 (Perjanjian Kerja Mitra-Klien). Format: {urut}/MGM/{layanan disetujui}-KLIEN/{bulan romawi}/{tahun}.
@@ -239,7 +247,7 @@ class Lead extends Model
         $romawi = ['','I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
         $count = self::whereNotNull('nomor_kontrak_klien_mitra')->count() + 1;
         $segment = strtoupper(preg_replace('/[^A-Za-z0-9]+/', '-', trim($layananSegment))) ?: 'LAYANAN';
-        return str_pad($count, 3, '0', STR_PAD_LEFT) . '/MGM/' . $segment . '-KLIEN/' . $romawi[(int)$now->format('n')] . '/' . $now->format('Y');
+        return self::nomorBebas('cc_leads', 'nomor_kontrak_klien_mitra', $count, fn ($count) => str_pad($count, 3, '0', STR_PAD_LEFT) . '/MGM/' . $segment . '-KLIEN/' . $romawi[(int)$now->format('n')] . '/' . $now->format('Y'));
     }
 
     // Nomor Invoice Biaya Admin (step "Financial"). Format: INV/{urut}/MGM/{bulan romawi}/{tahun}.
@@ -248,6 +256,6 @@ class Lead extends Model
         $now = now();
         $romawi = ['','I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
         $count = self::whereNotNull('invoice_admin_nomor')->count() + 1;
-        return 'INV/' . str_pad($count, 4, '0', STR_PAD_LEFT) . '/MGM/' . $romawi[(int)$now->format('n')] . '/' . $now->format('Y');
+        return self::nomorBebas('cc_leads', 'invoice_admin_nomor', $count, fn ($count) => 'INV/' . str_pad($count, 4, '0', STR_PAD_LEFT) . '/MGM/' . $romawi[(int)$now->format('n')] . '/' . $now->format('Y'));
     }
 }

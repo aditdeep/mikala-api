@@ -68,7 +68,7 @@ class LeadExchange extends Model
         $kategori = strtoupper(substr(preg_replace('/[^A-Za-z]/', '', $kategori), 0, 2)) ?: 'XX';
         $prefix = 'V2.' . $kategori . '.' . str_pad($now->month, 2, '0', STR_PAD_LEFT) . '.' . $now->format('y');
         $count = self::where('nomor', 'like', 'V2.' . $kategori . '.%')->count() + 1;
-        return $prefix . '-' . str_pad($count, 3, '0', STR_PAD_LEFT);
+        return Lead::nomorBebas('cc_leads_exchange', 'nomor', $count, fn ($count) => $prefix . '-' . str_pad($count, 3, '0', STR_PAD_LEFT));
     }
 
     // Nomor Adendum Exchange, sesuai dok "Adendum - Exchange.docx". Format: {urut}/MGM/ST/{bulan romawi}/{tahun}.
@@ -77,7 +77,7 @@ class LeadExchange extends Model
         $now = now();
         $romawi = ['','I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
         $count = self::whereNotNull('nomor_adendum')->count() + 1;
-        return str_pad($count, 3, '0', STR_PAD_LEFT) . '/MGM/ST/' . $romawi[(int)$now->format('n')] . '/' . $now->format('Y');
+        return Lead::nomorBebas('cc_leads_exchange', 'nomor_adendum', $count, fn ($count) => str_pad($count, 3, '0', STR_PAD_LEFT) . '/MGM/ST/' . $romawi[(int)$now->format('n')] . '/' . $now->format('Y'));
     }
 
     // Nomor Invoice Biaya Transport (Exchange Step). Format: INV-TR/{urut}/MGM/{bulan romawi}/{tahun}.
@@ -86,6 +86,6 @@ class LeadExchange extends Model
         $now = now();
         $romawi = ['','I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
         $count = self::whereNotNull('invoice_transport_nomor')->count() + 1;
-        return 'INV-TR/' . str_pad($count, 4, '0', STR_PAD_LEFT) . '/MGM/' . $romawi[(int)$now->format('n')] . '/' . $now->format('Y');
+        return Lead::nomorBebas('cc_leads_exchange', 'invoice_transport_nomor', $count, fn ($count) => 'INV-TR/' . str_pad($count, 4, '0', STR_PAD_LEFT) . '/MGM/' . $romawi[(int)$now->format('n')] . '/' . $now->format('Y'));
     }
 }

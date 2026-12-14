@@ -336,7 +336,7 @@ class CustomerCareController extends Controller
                 }
             }
 
-            $orderNumber = 'ORD-' . date('Ymd') . '-' . str_pad(Order::count() + 1, 4, '0', STR_PAD_LEFT);
+            $orderNumber = Order::generateOrderNumber();
             $order = Order::create([
                 'order_number'   => $orderNumber,
                 'klien_id'       => $request->klien_id,

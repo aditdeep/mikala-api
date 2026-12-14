@@ -82,7 +82,7 @@ class KlienOrderController extends Controller
                 ->toDateString();
         }
 
-        $orderNumber = 'ORD-' . date('Ymd') . '-' . str_pad(Order::count() + 1, 4, '0', STR_PAD_LEFT);
+        $orderNumber = Order::generateOrderNumber();
 
         $order = Order::create([
             'order_number'    => $orderNumber,
