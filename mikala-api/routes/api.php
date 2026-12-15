@@ -192,6 +192,7 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('leads/{id}/kontrak3/download', [CustomerCareController::class, 'downloadKontrakKlienMitra']);
             Route::get('leads-exchange', [CustomerCareController::class, 'indexLeadsExchange']);
             Route::post('leads/{id}/exchange', [CustomerCareController::class, 'storeLeadExchange']);
+            Route::patch('leads-exchange/{id}/tanggal', [CustomerCareController::class, 'updateTanggalExchange']);
             Route::get('leads-exchange/{id}/adendum/download', [CustomerCareController::class, 'downloadAdendumExchange']);
             Route::post('leads-exchange/{id}/tagih-transport', [CustomerCareController::class, 'tagihBiayaTransport']);
             Route::get('leads-exchange/{id}/invoice-transport/download', [CustomerCareController::class, 'downloadInvoiceTransport']);

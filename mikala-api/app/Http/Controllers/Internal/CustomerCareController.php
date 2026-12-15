@@ -2154,6 +2154,8 @@ class CustomerCareController extends Controller
             'uang_cuti_mitra_baru' => 'nullable|numeric',
             'biaya_transport'      => 'nullable|numeric',
             'surat_tugas_baru'     => 'nullable|string|max:100',
+            // tgl mitra benar2 diganti (sering diinput belakangan) -- default hari ini
+            'exchanged_at'         => 'nullable|date|before_or_equal:today',
         ]);
 
         try {
@@ -2187,7 +2189,7 @@ class CustomerCareController extends Controller
                 'surat_tugas_lama' => $suratTugasLama,
                 'surat_tugas_baru' => $request->surat_tugas_baru,
                 'biaya_transport'  => $request->biaya_transport ?: 0,
-                'exchanged_at'     => now(),
+                'exchanged_at'     => $request->filled('exchanged_at') ? \Carbon\Carbon::parse($request->exchanged_at) : now(),
                 'created_by'       => $request->user()?->id,
             ]);
 
@@ -2215,6 +2217,15 @@ class CustomerCareController extends Controller
         } catch (\Exception $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
         }
+    }
+
+    // Koreksi tanggal exchange yg telat diinput (dipakai riwayat penempatan mitra & tanggal di Adendum)
+    public function updateTanggalExchange(Request $request, $id)
+    {
+        $request->validate(['exchanged_at' => 'required|date|before_or_equal:today']);
+        $exchange = \App\Models\LeadExchange::findOrFail($id);
+        $exchange->update(['exchanged_at' => \Carbon\Carbon::parse($request->exchanged_at)]);
+        return response()->json(['success' => true, 'message' => 'Tanggal exchange diperbarui', 'data' => $exchange]);
     }
 
     /**
