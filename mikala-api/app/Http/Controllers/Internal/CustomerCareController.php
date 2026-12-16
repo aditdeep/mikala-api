@@ -1526,6 +1526,7 @@ class CustomerCareController extends Controller
                 $lead->mitra->update(['status' => 'on_job']);
             }
         }
+        $this->isiSuratTugasExchange($lead);
 
         $html = $this->buildKontrak2Html($lead);
 
@@ -2233,9 +2234,22 @@ class CustomerCareController extends Controller
      * "Adendum - Exchange.docx". Referensi ke Surat Perjanjian Penggunaan Jasa Mitra
      * (Kontrak MGM-Klien) yang sudah ada sebelumnya.
      */
+    // Nomor Surat Tugas (Kontrak 2) mitra pengganti baru ada setelah Kontrak 2 diterbitkan -> isikan ke
+    // exchange terakhir lead ini (kalau mitranya masih mitra pengganti tsb) supaya Adendum tidak "-".
+    private function isiSuratTugasExchange($lead): void
+    {
+        if (!$lead->nomor_kontrak_mitra) return;
+        $ex = \App\Models\LeadExchange::where('lead_id', $lead->id)->orderByDesc('exchanged_at')->orderByDesc('id')->first();
+        if ($ex && !$ex->surat_tugas_baru && (int) $ex->mitra_baru_id === (int) $lead->mitra_id) {
+            $ex->update(['surat_tugas_baru' => $lead->nomor_kontrak_mitra]);
+        }
+    }
+
     public function downloadAdendumExchange($exchangeId)
     {
         $exchange = \App\Models\LeadExchange::with(['lead', 'mitraLama.user', 'mitraBaru.user'])->findOrFail($exchangeId);
+        $this->isiSuratTugasExchange($exchange->lead);
+        $exchange->refresh();
         if (!$exchange->nomor_adendum) {
             $exchange->update(['nomor_adendum' => \App\Models\LeadExchange::generateNomorAdendum()]);
         }
