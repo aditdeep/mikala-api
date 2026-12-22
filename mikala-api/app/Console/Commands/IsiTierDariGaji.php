@@ -21,6 +21,7 @@ class IsiTierDariGaji extends Command
     // batas bawah gaji per bulan; samakan dgn GAJI_TIER di customer-care/page.tsx (web internal)
     public const GAJI_TIER = [
         'Perawat Medis' => ['Senior' => 6000000, 'Medium' => 5000000, 'Junior' => 4000000],
+        'Perawat Jiwa'  => ['Senior' => 6000000, 'Medium' => 5000000, 'Junior' => 4000000],
         'Caregiver'     => ['Senior' => 4000000, 'Medium' => 3500000, 'Junior' => 3000000],
     ];
 
