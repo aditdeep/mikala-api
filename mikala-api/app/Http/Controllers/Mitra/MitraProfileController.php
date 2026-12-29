@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Mitra;
 
 use App\Http\Controllers\Controller;
+use App\Models\Lead;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 
@@ -27,15 +28,18 @@ class MitraProfileController extends Controller
             // kelurahan/kecamatan dipecah dari alamat gabungan -> field terpisah di apps mitra
             $mitra->setAttribute('alamat_parts', \App\Models\Mitra::pecahAlamat($mitra->alamat, $mitra->kota, $mitra->provinsi));
 
+            // angka penempatan dari Deal CC, sama dgn menu Tugas (tabel orders sudah tidak dipakai)
+            $deal = Lead::where('mitra_id', $mitra->id);
+
             return response()->json([
                 'success' => true,
                 'data' => [
                     'user' => $user,
                     'mitra' => $mitra,
                     'stats' => [
-                        'total_orders' => $mitra->orders()->count(),
-                        'completed_orders' => $mitra->orders()->where('status', 'completed')->count(),
-                        'active_orders' => $mitra->orders()->whereIn('status', ['confirmed', 'in_progress', 'active'])->count(),
+                        'total_orders' => (clone $deal)->whereIn('status', [Lead::STATUS_DEAL, Lead::STATUS_STOP])->count(),
+                        'completed_orders' => (clone $deal)->where('status', Lead::STATUS_STOP)->count(),
+                        'active_orders' => (clone $deal)->where('status', Lead::STATUS_DEAL)->count(),
                         'total_trainings' => $mitra->trainings()->count(),
                     ]
                 ]
