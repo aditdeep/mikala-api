@@ -263,8 +263,10 @@ class FinanceController extends Controller
                 $periodeEnd   = $bulanAwal->copy()->day(15);
             } else {
                 $periodeStart = $bulanAwal->copy()->day(16);
-                $periodeEnd   = $bulanAwal->copy()->endOfMonth();
+                $periodeEnd   = $bulanAwal->copy()->endOfMonth()->startOfDay();
             }
+            // Hari kerja dihitung per tanggal WIB (jam diabaikan), tgl mulai & selesai ikut dihitung
+            $tglWib = fn ($d) => \Carbon\Carbon::parse(\Carbon\Carbon::parse($d)->setTimezone('Asia/Jakarta')->toDateString());
 
             // Settings dari payroll_settings
             $rateCutiDefault = floatval(\DB::table('payroll_settings')->where('key','rate_cuti_default')->value('value') ?? 500000);
@@ -275,10 +277,10 @@ class FinanceController extends Controller
             $leads = \App\Models\Lead::whereIn('status', [\App\Models\Lead::STATUS_DEAL, \App\Models\Lead::STATUS_STOP])
                 ->whereNotNull('mitra_id')
                 ->whereNotNull('deal_at')
-                ->where('deal_at', '<=', $periodeEnd)
+                ->where('deal_at', '<=', $periodeEnd->copy()->endOfDay())
                 ->where(function($q) use ($periodeStart) {
                     $q->whereNull('stop_at')
-                      ->orWhere('stop_at', '>=', $periodeStart);
+                      ->orWhere('stop_at', '>=', $periodeStart->copy()->subDay()); // stop_at UTC bisa mundur sehari dari WIB
                 })
                 ->with('mitra')
                 ->get();
@@ -286,20 +288,25 @@ class FinanceController extends Controller
             // Generate ulang periode yg sama aman: payroll yg sudah approved/paid TIDAK disentuh,
             // draft dihitung ulang (bonus/adjustment manual Finance dipertahankan), dan draft milik
             // Deal yg sudah tidak memenuhi syarat (mis. Deal di-Stop/dikoreksi CC) dihapus.
+            // Slip 'pending' (dikembalikan Finance lewat popup Detail) ikut dihitung ulang jadi draft.
+            // Draft Deal yg tidak aktif dihapus dulu supaya potongannya tidak menahan slip lain.
+            $dihapus = \App\Models\Payroll::whereDate('periode_mulai', $periodeStart->toDateString())
+                ->where('status', 'draft')->whereNotNull('lead_id')
+                ->whereNotIn('lead_id', $leads->pluck('id'))->delete();
             $generated = []; $dilewati = 0; $diperbarui = 0;
             foreach ($leads as $lead) {
                 $mitra = $lead->mitra;
                 if (!$mitra) continue;
                 $lama = \App\Models\Payroll::where('lead_id', $lead->id)->where('mitra_id', $mitra->id)
                     ->whereDate('periode_mulai', $periodeStart->toDateString())->first();
-                if ($lama && $lama->status !== 'draft') { $dilewati++; $generated[] = $lama; continue; }
+                if ($lama && !in_array($lama->status, ['draft', 'pending'])) { $dilewati++; $generated[] = $lama; continue; }
 
                 // Hari kerja prorata di periode ini (tgl 1-15 atau 16-akhir bulan)
-                $mulai   = max(\Carbon\Carbon::parse($lead->deal_at), $periodeStart);
+                $mulai   = max($tglWib($lead->deal_at), $periodeStart);
                 $selesai = $lead->stop_at
-                    ? min(\Carbon\Carbon::parse($lead->stop_at), $periodeEnd)
+                    ? min($tglWib($lead->stop_at), $periodeEnd)
                     : $periodeEnd;
-                $jumlahHari = max(0, $mulai->diffInDays($selesai) + 1);
+                $jumlahHari = max(0, (int) round($mulai->diffInDays($selesai)) + 1);
                 if ($jumlahHari == 0) continue;
 
                 // Gaji/bulan Mitra utk Deal ini = Honor Mitra + Management Fee (sesuai Kontrak 1
@@ -317,31 +324,17 @@ class FinanceController extends Controller
                 $hariCuti = min($hariCuti, $maxCutiPerBulan);
                 $uangCuti = $hariCuti * $rateCutiDefault;
 
-                // Potongan kasbon -- yang approved & belum dipotong/dibayar
-                $kasbonAktif = \DB::table('mitra_kasbon')
-                    ->where('mitra_id', $mitra->id)
-                    ->where('status', 'approved')
-                    ->whereNull('paid_at')
-                    ->sum('jumlah');
-                $potonganKasbon = floatval($kasbonAktif);
-
-                // Potongan kredit pelatihan
-                $kredit = \DB::table('mitra_kredit_pelatihan')
-                    ->where('mitra_id', $mitra->id)
-                    ->where('status', 'active')
-                    ->first();
-                $potonganKredit = 0;
-                if ($kredit) {
-                    $cicilan = floatval($kredit->cicilan_per_job ?? 0);
-                    $sisa    = floatval($kredit->sisa_tagihan ?? 0);
-                    $potonganKredit = min($cicilan, $sisa);
-                }
-
                 $bonus         = $lama ? floatval($lama->bonus) : 0;
                 $adjustment    = $lama ? floatval($lama->adjustment) : 0;
                 $gajiKotor     = $gajiPokok + $uangCuti + $bonus;
-                $totalPotongan = $potonganKasbon + $potonganKredit;
-                $total         = $gajiKotor - $totalPotongan + $adjustment;
+
+                // Potongan: paling banyak sisa utang & gaji yg tersedia, sisanya lanjut ke slip berikutnya
+                $batas          = $this->batasPotongan($mitra->id, $lama?->id);
+                $tersedia       = max(0, round($gajiKotor + $adjustment, 2));
+                $potonganKasbon = min($batas['kasbon'], $tersedia);
+                $potonganKredit = min($batas['cicilan'], $batas['kredit'], round($tersedia - $potonganKasbon, 2));
+                $totalPotongan  = $potonganKasbon + $potonganKredit;
+                $total          = $gajiKotor - $totalPotongan + $adjustment;
 
                 $payrollNumber = $lama->payroll_number
                     ?? \App\Models\Lead::nomorBebas('payroll', 'payroll_number', \App\Models\Payroll::count() + 1, fn ($n) => 'PAY-'.date('Ym').$bagian.'-'.str_pad($n, 4, '0', STR_PAD_LEFT));
@@ -384,7 +377,7 @@ class FinanceController extends Controller
             }
 
             // Draft periode ini yg Deal-nya sudah tidak memenuhi syarat -> hapus
-            $dihapus = \App\Models\Payroll::whereDate('periode_mulai', $periodeStart->toDateString())
+            $dihapus += \App\Models\Payroll::whereDate('periode_mulai', $periodeStart->toDateString())
                 ->where('status', 'draft')->whereNotNull('lead_id')
                 ->whereNotIn('id', collect($generated)->pluck('id'))
                 ->delete();
@@ -441,6 +434,13 @@ class FinanceController extends Controller
         $totalPotongan = floatval($merged['potongan_kasbon'] ?? 0) + floatval($merged['potongan_kredit'] ?? 0);
         $total = $gajiKotor - $totalPotongan + floatval($merged['adjustment'] ?? 0);
 
+        if ($pesan = $this->cekPotongan($payroll, floatval($merged['potongan_kasbon'] ?? 0), floatval($merged['potongan_kredit'] ?? 0))) {
+            return response()->json(['success'=>false,'message'=>$pesan], 422);
+        }
+        if ($totalPotongan > 0 && round($total, 2) < 0) {
+            return response()->json(['success'=>false,'message'=>'Total gaji jadi minus. Kecilkan potongan, sisanya otomatis dipotong di slip berikutnya.'], 422);
+        }
+
         $data['gaji_pokok'] = $gajiPokok;
         $data['uang_cuti']  = $uangCuti;
         $data['potongan']   = $totalPotongan;
@@ -469,18 +469,96 @@ class FinanceController extends Controller
     }
 
     /**
+     * Sisa utang mitra yg masih boleh dipotong: dikurangi yg sudah "dipesan" slip lain yg belum dibayar.
+     */
+    private function batasPotongan(int $mitraId, ?int $kecualiPayrollId = null): array
+    {
+        $slipLain = \DB::table('payroll')->where('mitra_id', $mitraId)->whereNull('deleted_at')
+            ->whereNotIn('status', ['paid', 'cancelled', 'rejected'])
+            ->when($kecualiPayrollId, fn ($q) => $q->where('id', '!=', $kecualiPayrollId))
+            ->get(['potongan_kasbon', 'potongan_kredit']);
+        $kasbon = \DB::table('mitra_kasbon')->where('mitra_id', $mitraId)->where('status', 'approved')
+            ->whereNull('paid_at')->get()->sum(fn ($k) => $k->jumlah - $k->terpotong);
+        $kredit = \DB::table('mitra_kredit_pelatihan')->where('mitra_id', $mitraId)->where('status', 'active')->orderBy('id')->first();
+
+        return [
+            'kasbon'  => max(0, round($kasbon - $slipLain->sum('potongan_kasbon'), 2)),
+            'kredit'  => max(0, round(($kredit->sisa_tagihan ?? 0) - $slipLain->sum('potongan_kredit'), 2)),
+            'cicilan' => floatval($kredit->cicilan_per_job ?? 0),
+        ];
+    }
+
+    private function cekPotongan(Payroll $payroll, float $kasbon, float $kredit): ?string
+    {
+        $batas = $this->batasPotongan($payroll->mitra_id, $payroll->id);
+        foreach (['kasbon' => $kasbon, 'kredit' => $kredit] as $jenis => $jumlah) {
+            if ($jumlah > 0 && round($jumlah, 2) > $batas[$jenis]) {
+                return "Potongan {$jenis} melebihi sisa yang boleh dipotong (Rp " . number_format($batas[$jenis], 0, ',', '.') . ').';
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Catat potongan slip yg dibayar ke kasbon & kredit. Panggil di dalam transaksi, sebelum status
+     * jadi paid. Mengembalikan pesan error kalau potongan melebihi sisa utang (tidak ada yg diubah).
+     */
+    private function catatPotongan(Payroll $payroll): ?string
+    {
+        $kasbon = floatval($payroll->potongan_kasbon);
+        $potKredit = floatval($payroll->potongan_kredit);
+
+        $daftar = \DB::table('mitra_kasbon')->where('mitra_id', $payroll->mitra_id)->where('status', 'approved')
+            ->whereNull('paid_at')->orderBy('id')->lockForUpdate()->get();
+        $kredit = \DB::table('mitra_kredit_pelatihan')->where('mitra_id', $payroll->mitra_id)
+            ->where('status', 'active')->orderBy('id')->lockForUpdate()->first();
+
+        if (round($kasbon, 2) > round($daftar->sum(fn ($k) => $k->jumlah - $k->terpotong), 2)
+            || round($potKredit, 2) > round($kredit->sisa_tagihan ?? 0, 2)) {
+            return 'Potongan di slip ini lebih besar dari sisa kasbon/kredit mitra, kemungkinan sudah dipotong di slip lain. '
+                . 'Buka Detail, klik Pending, lalu Generate ulang periodenya.';
+        }
+
+        foreach ($daftar as $k) {
+            if ($kasbon <= 0) break;
+            $potong    = min($kasbon, round($k->jumlah - $k->terpotong, 2));
+            $terpotong = round($k->terpotong + $potong, 2);
+            $lunas     = $terpotong >= round($k->jumlah, 2);
+            \DB::table('mitra_kasbon')->where('id', $k->id)->update(
+                ['terpotong' => $terpotong, 'updated_at' => now()] + ($lunas ? ['status' => 'paid', 'paid_at' => now()] : [])
+            );
+            $kasbon = round($kasbon - $potong, 2);
+        }
+
+        if ($potKredit > 0) {
+            $sisa = round($kredit->sisa_tagihan - $potKredit, 2);
+            \DB::table('mitra_kredit_pelatihan')->where('id', $kredit->id)->update([
+                'total_terbayar' => round($kredit->total_terbayar + $potKredit, 2),
+                'sisa_tagihan'   => $sisa,
+                'updated_at'     => now(),
+            ] + ($sisa <= 0 ? ['status' => 'lunas', 'lunas_at' => now()] : []));
+            \App\Models\MitraKreditPotongan::create([
+                'kredit_id' => $kredit->id, 'mitra_id' => $payroll->mitra_id,
+                'jumlah_potongan' => $potKredit, 'sisa_setelah_potong' => $sisa,
+                'keterangan' => $payroll->payroll_number,
+            ]);
+        }
+        return null;
+    }
+
+    /**
      * Mark as paid
      */
     public function markPaid($id)
     {
-        $payroll = \App\Models\Payroll::findOrFail($id);
-        if ($payroll->status !== 'approved') {
-            return response()->json(['success'=>false,'message'=>'Harus approved dulu'], 400);
-        }
-        $payroll->update([
-            'status'  => 'paid',
-            'paid_at' => now(),
-        ]);
+        $gagal = \DB::transaction(function () use ($id, &$payroll) {
+            $payroll = \App\Models\Payroll::lockForUpdate()->findOrFail($id);
+            if ($payroll->status !== 'approved') return ['Harus approved dulu', 400];
+            if ($pesan = $this->catatPotongan($payroll)) return [$pesan, 422];
+            $payroll->update(['status' => 'paid', 'paid_at' => now()]);
+            return null;
+        });
+        if ($gagal) return response()->json(['success'=>false,'message'=>$gagal[0]], $gagal[1]);
 
         // Notif realtime ke mitra: gaji sudah dibayar
         $payroll->loadMissing('mitra');
@@ -492,34 +570,6 @@ class FinanceController extends Controller
                 "Gaji Anda " . $payroll->payroll_number . " sebesar Rp " . number_format($payroll->total, 0, ',', '.') . " telah ditransfer.",
                 ['related_type' => 'payroll', 'related_id' => $payroll->id]
             );
-        }
-
-        // Mark kasbon as paid jika ada potongan
-        if (floatval($payroll->potongan_kasbon) > 0) {
-            \DB::table('mitra_kasbon')
-                ->where('mitra_id', $payroll->mitra_id)
-                ->where('status', 'approved')
-                ->whereNull('paid_at')
-                ->update(['paid_at' => now(), 'status' => 'paid', 'updated_at' => now()]);
-        }
-
-        // Update kredit pelatihan
-        if (floatval($payroll->potongan_kredit) > 0) {
-            $kredit = \DB::table('mitra_kredit_pelatihan')
-                ->where('mitra_id', $payroll->mitra_id)
-                ->where('status', 'active')
-                ->first();
-            if ($kredit) {
-                $newTerbayar = floatval($kredit->total_terbayar) + floatval($payroll->potongan_kredit);
-                $newSisa     = max(0, floatval($kredit->total_biaya) - $newTerbayar);
-                $newStatus   = $newSisa == 0 ? 'lunas' : 'active';
-                \DB::table('mitra_kredit_pelatihan')->where('id', $kredit->id)->update([
-                    'total_terbayar' => $newTerbayar,
-                    'sisa_tagihan'   => $newSisa,
-                    'status'         => $newStatus,
-                    'updated_at'     => now(),
-                ]);
-            }
         }
 
         return response()->json(['success'=>true,'data'=>$payroll->fresh()]);
@@ -705,7 +755,18 @@ class FinanceController extends Controller
         ]);
 
         try {
-            $payroll = Payroll::findOrFail($id);
+            DB::beginTransaction();
+            $payroll = Payroll::lockForUpdate()->findOrFail($id);
+            $adaPotongan = $payroll->potongan_kasbon > 0 || $payroll->potongan_kredit > 0;
+            // Potongannya sudah tercatat ke kasbon/kredit: jangan dibuka lagi atau dicatat dua kali
+            if ($payroll->status === 'paid' && $adaPotongan) {
+                DB::rollBack();
+                return response()->json(['success' => false, 'message' => 'Payroll sudah dibayar dan potongannya sudah tercatat, status tidak bisa diubah'], 422);
+            }
+            if ($request->status === 'paid' && ($pesan = $this->catatPotongan($payroll))) {
+                DB::rollBack();
+                return response()->json(['success' => false, 'message' => $pesan], 422);
+            }
             $payroll->status = $request->status;
             
             if ($request->status === 'paid') {
@@ -713,8 +774,13 @@ class FinanceController extends Controller
                 $payroll->metode_pembayaran = $request->payment_method ?? 'transfer';
                 $payroll->approved_at = now();
                 $payroll->approved_by = $request->user()->id;
+            }
+            
+            $payroll->save();
+            DB::commit();
 
-                // Create journal entry
+            if ($request->status === 'paid') {
+                // Jurnal di luar transaksi: di Postgres, query gagal membatalkan seluruh transaksi
                 try {
                     \App\Models\JurnalKeuangan::create([
                         'tanggal'    => now(),
@@ -728,8 +794,6 @@ class FinanceController extends Controller
                     // Jurnal gagal tidak batalkan update status
                 }
             }
-            
-            $payroll->save();
 
             return response()->json([
                 'success' => true,
@@ -737,6 +801,7 @@ class FinanceController extends Controller
                 'data' => $payroll
             ], 200);
         } catch (\Exception $e) {
+            DB::rollBack();
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to update payroll status: ' . $e->getMessage()

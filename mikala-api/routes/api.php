@@ -377,6 +377,11 @@ Route::middleware(['auth:sanctum','role:mitra'])->prefix('mitra')->group(functio
     Route::get('kredit-pelatihan', function () {
         $mitra = auth()->user()->mitra;
         $kredit = $mitra?->kreditPelatihan()->with('potongan.order:id,kode_order,created_at')->first();
+        // Potongan dari payroll tidak punya order: isi nomor slipnya. `jumlah` dibaca APK Mitra.
+        $kredit?->potongan->each(function ($p) {
+            $p->jumlah = $p->jumlah_potongan;
+            if (!$p->order) $p->setRelation('order', collect(['kode_order' => $p->keterangan, 'created_at' => $p->created_at]));
+        });
         return response()->json(['success'=>true,'data'=>$kredit]);
     });
     Route::get('jadwal-interview', function () {
