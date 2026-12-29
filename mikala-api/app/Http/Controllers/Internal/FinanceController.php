@@ -265,8 +265,6 @@ class FinanceController extends Controller
                 $periodeStart = $bulanAwal->copy()->day(16);
                 $periodeEnd   = $bulanAwal->copy()->endOfMonth()->startOfDay();
             }
-            // Hari kerja dihitung per tanggal WIB (jam diabaikan), tgl mulai & selesai ikut dihitung
-            $tglWib = fn ($d) => \Carbon\Carbon::parse(\Carbon\Carbon::parse($d)->setTimezone('Asia/Jakarta')->toDateString());
 
             // Settings dari payroll_settings
             $rateCutiDefault = floatval(\DB::table('payroll_settings')->where('key','rate_cuti_default')->value('value') ?? 500000);
@@ -302,11 +300,7 @@ class FinanceController extends Controller
                 if ($lama && !in_array($lama->status, ['draft', 'pending'])) { $dilewati++; $generated[] = $lama; continue; }
 
                 // Hari kerja prorata di periode ini (tgl 1-15 atau 16-akhir bulan)
-                $mulai   = max($tglWib($lead->deal_at), $periodeStart);
-                $selesai = $lead->stop_at
-                    ? min($tglWib($lead->stop_at), $periodeEnd)
-                    : $periodeEnd;
-                $jumlahHari = max(0, (int) round($mulai->diffInDays($selesai)) + 1);
+                $jumlahHari = Payroll::hariKerja($lead, $periodeStart, $periodeEnd);
                 if ($jumlahHari == 0) continue;
 
                 // Gaji/bulan Mitra utk Deal ini = Honor Mitra + Management Fee (sesuai Kontrak 1

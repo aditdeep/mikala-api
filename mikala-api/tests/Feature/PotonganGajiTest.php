@@ -226,6 +226,33 @@ class PotonganGajiTest extends TestCase
         $this->assertEquals(3000000, $this->slip($m)->sum('total'));
     }
 
+    public function test_cek_slip_dibayar_menemukan_selisih_lama_tanpa_mengubah_data()
+    {
+        $slip = function (Mitra $m, $x = []) {
+            return Payroll::create($x + ['payroll_number' => 'P' . ++$this->n, 'mitra_id' => $m->id, 'lead_id' => Lead::where('mitra_id', $m->id)->value('id'),
+                'periode_mulai' => '2026-06-16', 'periode_selesai' => '2026-06-30', 'periode_label' => '30', 'jumlah_hari_kerja' => 15,
+                'tarif_per_hari' => 100000, 'gaji_pokok' => 1500000, 'potongan_kasbon' => 0, 'potongan_kredit' => 0, 'status' => 'paid']);
+        };
+        $slip($this->mitra());                                                                    // M1 cocok
+        $slip($this->mitra(), ['jumlah_hari_kerja' => 16, 'gaji_pokok' => 1600000]);              // bug +1 hari
+        $slip($this->mitra(), ['jumlah_hari_kerja' => 10, 'gaji_pokok' => 1000000]);              // diedit
+        $m = $this->mitra(); $this->kasbon($m, 500000); DB::table('mitra_kasbon')->update(['status' => 'paid']);
+        $slip($m, ['potongan_kasbon' => 500000]); $slip($m, ['potongan_kasbon' => 500000]);       // dobel
+        $m = $this->mitra(); DB::table('mitra_kasbon')->insert(['mitra_id' => $m->id, 'jumlah' => 700000, 'status' => 'paid']); // lunas tanpa dipotong
+        $isi = fn () => json_encode([Payroll::all(), DB::table('mitra_kasbon')->get(), Lead::all()]);
+        $sebelum = $isi();
+
+        \Illuminate\Support\Facades\Artisan::call('payroll:cek-dibayar');
+        $o = \Illuminate\Support\Facades\Artisan::output();
+        $this->assertStringContainsString('Slip dibayar yang dicek: 5', $o);
+        $this->assertStringContainsString('kelebihan Rp 100.000, kekurangan Rp 0', $o);
+        $this->assertSame(1, substr_count($o, 'bug hitungan hari'));
+        $this->assertSame(1, substr_count($o, 'cek manual'));
+        $this->assertMatchesRegularExpression('/Kasbon.*Rp 1\.000\.000.*Rp 500\.000.*Rp 500\.000.*lebih dari/', $o);
+        $this->assertMatchesRegularExpression('/Kasbon.*Rp 0.*Rp 700\.000.*-Rp 700\.000.*tanpa dipotong/', $o);
+        $this->assertSame($sebelum, $isi());
+    }
+
     public function test_riwayat_kredit_terbaca_apps_mitra()
     {
         $u = User::create(['name' => 'A', 'email' => 'a@x.id', 'role' => 'mitra']);

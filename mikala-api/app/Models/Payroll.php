@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -104,6 +105,16 @@ class Payroll extends Model
     }
 
     // Helpers
+    /** Hari kerja Deal di satu periode, per tanggal WIB (jam diabaikan); tgl mulai & selesai ikut dihitung. */
+    public static function hariKerja(Lead $lead, $awal, $akhir): int
+    {
+        $tgl = fn ($d) => Carbon::parse(Carbon::parse($d)->setTimezone('Asia/Jakarta')->toDateString());
+        $mulai   = max($tgl($lead->deal_at), Carbon::parse($awal)->startOfDay());
+        $selesai = Carbon::parse($akhir)->startOfDay();
+        if ($lead->stop_at) $selesai = min($tgl($lead->stop_at), $selesai);
+        return max(0, (int) round($mulai->diffInDays($selesai)) + 1);
+    }
+
     public static function generatePayrollNumber(): string
     {
         $date = now()->format('Ym');
