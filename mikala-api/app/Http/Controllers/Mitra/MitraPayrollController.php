@@ -24,7 +24,7 @@ class MitraPayrollController extends Controller
                 ], 404);
             }
 
-            $query = Payroll::where('mitra_id', $mitra->id);
+            $query = Payroll::where('mitra_id', $mitra->id)->when($mitra->isDemo(), fn ($q) => $q->withTrashed());
 
             if ($request->has('status')) {
                 $query->where('status', $request->status);
@@ -65,6 +65,7 @@ class MitraPayrollController extends Controller
 
             $payroll = Payroll::where('id', $id)
                 ->where('mitra_id', $mitra->id)
+                ->when($mitra->isDemo(), fn ($q) => $q->withTrashed())
                 ->firstOrFail();
 
             return response()->json([

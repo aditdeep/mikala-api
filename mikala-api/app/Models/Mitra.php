@@ -58,6 +58,11 @@ class Mitra extends Model
         'verified_at'           => 'datetime',
     ];
 
+    // Akun demo utk peninjau Google Play. Deal & payroll demonya disimpan dalam keadaan soft-deleted
+    // supaya tidak ikut CC/Finance/laporan; hanya endpoint mitra yg menampilkannya (demo:isi-mitra).
+    const EMAIL_DEMO = 'annisa@email.com';
+    public function isDemo(): bool { return $this->user?->email === self::EMAIL_DEMO; }
+
     public function user()           { return $this->belongsTo(User::class); }
     public function orders()         { return $this->hasMany(Order::class); }
     public function trainings()      { return $this->hasMany(Training::class); }

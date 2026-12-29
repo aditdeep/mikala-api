@@ -26,6 +26,7 @@ class MitraJobController extends Controller
         if (!$mitra) return null;
 
         return Lead::where('mitra_id', $mitra->id)
+            ->when($mitra->isDemo(), fn ($q) => $q->withTrashed())
             ->whereIn('status', [Lead::STATUS_DEAL, Lead::STATUS_STOP])
             ->with('layanan:id,nama');
     }
@@ -141,7 +142,7 @@ class MitraJobController extends Controller
         return response()->json(['success' => true, 'data' => [
             'active_jobs'    => $all->where('status', Lead::STATUS_DEAL)->count(),
             'completed_jobs' => $all->where('status', Lead::STATUS_STOP)->count(),
-            'total_earnings' => (float) \App\Models\Payroll::where('mitra_id', $mitra->id)->where('status', 'paid')->sum('total'),
+            'total_earnings' => (float) \App\Models\Payroll::where('mitra_id', $mitra->id)->when($mitra->isDemo(), fn ($q) => $q->withTrashed())->where('status', 'paid')->sum('total'),
             'recent_jobs'    => $all->take(3)->map(fn ($l) => $this->present($l) + ['patient_name' => $l->nama_pasien])->values(),
         ]]);
     }

@@ -29,7 +29,7 @@ class MitraProfileController extends Controller
             $mitra->setAttribute('alamat_parts', \App\Models\Mitra::pecahAlamat($mitra->alamat, $mitra->kota, $mitra->provinsi));
 
             // angka penempatan dari Deal CC, sama dgn menu Tugas (tabel orders sudah tidak dipakai)
-            $deal = Lead::where('mitra_id', $mitra->id);
+            $deal = Lead::where('mitra_id', $mitra->id)->when($mitra->isDemo(), fn ($q) => $q->withTrashed());
 
             return response()->json([
                 'success' => true,
