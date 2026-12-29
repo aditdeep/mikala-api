@@ -215,6 +215,8 @@ Route::middleware('auth:sanctum')->group(function () {
             // Kasbon (pinjaman mitra) -- sebelumnya cuma bisa diajukan dari app mitra, gak ada
             // tempat admin approve, jadi potongan kasbon di payroll otomatis selalu 0.
             Route::get('kasbon',                [FinanceController::class, 'indexKasbon']);
+            Route::post('kasbon',               [FinanceController::class, 'storeKasbon']);
+            Route::get('kasbon/mitra',          [FinanceController::class, 'mitraKasbon']);
             Route::patch('kasbon/{id}/approve',  [FinanceController::class, 'approveKasbon']);
             // Payroll workflow
             Route::patch('payroll/{id}/adjust', [FinanceController::class, 'adjustPayroll']);

@@ -591,6 +591,28 @@ class FinanceController extends Controller
         return response()->json(['success' => true, 'data' => $kasbon]);
     }
 
+    // Daftar mitra utk form input kasbon
+    public function mitraKasbon()
+    {
+        $mitra = \DB::table('mitra')->whereNull('deleted_at')
+            ->orderBy('nama_lengkap')->get(['id', 'nama_lengkap', 'nomor_induk']);
+        return response()->json(['success' => true, 'data' => $mitra]);
+    }
+
+    // Kasbon yg diajukan lewat kantor/WA, dicatat Finance. Tetap pending: disetujui lewat approveKasbon.
+    public function storeKasbon(Request $request)
+    {
+        $data = $request->validate([
+            'mitra_id'  => ['required', \Illuminate\Validation\Rule::exists('mitra', 'id')->whereNull('deleted_at')],
+            'jumlah'    => 'required|numeric|min:10000',
+            'keperluan' => 'required|string|max:255',
+        ]);
+        $id = \DB::table('mitra_kasbon')->insertGetId($data + [
+            'status' => 'pending', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        return response()->json(['success' => true, 'data' => \DB::table('mitra_kasbon')->find($id)], 201);
+    }
+
     public function approveKasbon(Request $request, $id)
     {
         $request->validate([
