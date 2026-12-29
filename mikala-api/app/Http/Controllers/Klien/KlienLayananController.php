@@ -382,7 +382,11 @@ class KlienLayananController extends Controller
             'tanggal_lahir' => 'required|date',
             'jenis_kelamin' => 'required|in:L,P',
             'alamat' => 'required|string',
-        ]);
+            'nik' => 'nullable|string|max:255|unique:pasien,nik',
+            'golongan_darah' => 'nullable|in:A,B,AB,O',
+            'obat_rutin' => 'nullable|string',
+            'catatan_khusus' => 'nullable|string',
+        ], ['nik.unique' => 'NIK ini sudah terdaftar. Hubungi Customer Care Mikala.']);
 
         try {
             $klien = $request->user()->klien;
@@ -398,7 +402,10 @@ class KlienLayananController extends Controller
                 'alamat' => $request->alamat,
                 'riwayat_penyakit' => $request->riwayat_penyakit,
                 'alergi' => $request->alergi,
-                'catatan_khusus' => $request->catatan,
+                'nik' => $request->nik,
+                'golongan_darah' => $request->golongan_darah,
+                'obat_rutin' => $request->obat_rutin,
+                'catatan_khusus' => $request->catatan_khusus ?? $request->catatan,
                 'kontak_darurat_nama' => $request->kontak_darurat_nama,
                 'kontak_darurat_phone' => $request->kontak_darurat_phone,
                 'kontak_darurat_relasi' => $request->kontak_darurat_relasi ?? 'keluarga',

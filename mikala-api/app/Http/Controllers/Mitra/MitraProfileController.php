@@ -15,7 +15,7 @@ class MitraProfileController extends Controller
     {
         try {
             $user = $request->user();
-            $mitra = $user->mitra()->with(['trainings', 'orders'])->first();
+            $mitra = $user->mitra()->first();
 
             if (!$mitra) {
                 return response()->json([
